@@ -27,7 +27,7 @@ implicit none
 
 contains
 
-subroutine trglob(delta, g_in, hess_in, lambda, x, is_tr)
+subroutine trglob(delta_in, g_in, hess_in, lambda, x, is_tr)
 	! Common modules
 	use, non_intrinsic :: consts_mod, only : RP, IK, ONE, TWO, HALF, REALMIN, ZERO, TENTH, EPS, DEBUGGING
 	use, non_intrinsic :: infnan_mod, only : is_nan, is_finite, is_inf
@@ -39,7 +39,7 @@ subroutine trglob(delta, g_in, hess_in, lambda, x, is_tr)
 	implicit none
 
 	! Inputs
-	real(RP), intent(in) :: delta
+	real(RP), intent(in) :: delta_in
 	real(RP), intent(in) :: g_in(:)  ! G_IN(N)
 	real(RP), intent(in) :: hess_in(:, :)  ! HESS_IN(N, N)
 	logical, intent(in) :: is_tr
@@ -54,6 +54,7 @@ subroutine trglob(delta, g_in, hess_in, lambda, x, is_tr)
 	integer(IK) :: status
 	logical :: scaled
 	logical :: result
+	real(RP) :: delta
 	real(RP) :: g_scal(size(g_in))
 	real(RP) :: H_scal(size(hess_in, 1), size(hess_in, 2))
 	real(RP) :: H_plus_lambda_I(size(hess_in, 1), size(hess_in, 2))
@@ -106,28 +107,35 @@ subroutine trglob(delta, g_in, hess_in, lambda, x, is_tr)
 	! Preconditions
 	if (DEBUGGING) then
 		call assert(n >= 1, 'N >= 1', srname)
-		call assert(delta > 0, 'DELTA > 0', srname)
+		call assert(delta_in > 0, 'DELTA > 0', srname)
 		call assert(size(g_in) == n, 'SIZE(G) = N', srname)
 		call assert(size(hess_in, 1) == n .and. issymmetric(hess_in), 'HESS is an NxN symmetric matrix', srname)
 		call assert(size(x) == n, 'SIZE(X) == N', srname)
 	end if
 
-	if (is_tr .and. delta < boundary_thresh) then 
+	if (is_tr .and. delta_in < boundary_thresh) then 
 		! Easy quit: if constraint is ||s|| <= 0, then only feasible solution is s=0
 		x = ZERO
 		lambda = ZERO
 		return
 	end if
 
-	if (maxval(abs(g_in)) > 1.0E12) then   ! The threshold is empirical.
-		modscal = max(TWO * REALMIN, ONE / maxval(abs(g_in)))  ! MAX: precaution against underflow.
+	if (max(maxval(abs(g_in)), maxval(abs(hess_in))) > 1.0E12) then   ! The threshold is empirical.
+		modscal = max(TWO * REALMIN, ONE / max(maxval(abs(g_in)), maxval(abs(hess_in))))  ! MAX: precaution against underflow.
 		g_scal = g_in * modscal
 		H_scal = hess_in * modscal
+		if (is_tr) then
+			delta = delta_in
+		else
+			! Cubic regularization problem needs to have delta scaled too
+			delta = delta_in * modscal
+		end if
 		scaled = .true.
 	else
 		modscal = ONE  ! This value is not used, but Fortran compilers may complain without it.
 		g_scal = g_in
 		H_scal = hess_in
+		delta = delta_in
 		scaled = .false.
 	end if
 
