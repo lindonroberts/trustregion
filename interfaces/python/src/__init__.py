@@ -86,8 +86,11 @@ def force_1d_array(x, name):
     if x.ndim != 1:
         raise ValueError("'%s' must only have one dimension." % str(name))
 
-    if x.dtype.kind in np.typecodes["AllInteger"]:
+    if np.issubdtype(x.dtype, np.integer):
         x = np.asarray(x, dtype=float)
+
+    if not np.issubdtype(x.dtype, np.floating):
+        raise ValueError("'%s' must have int or float type." % str(name))
     
     return x
 
@@ -103,15 +106,22 @@ def force_2d_array(A, name):
     if A.ndim != 2:
         raise ValueError("'%s' must have exactly two dimensions." % str(name))
 
-    if A.dtype.kind in np.typecodes["AllInteger"]:
+    if np.issubdtype(A.dtype, np.integer):
         A = np.asarray(A, dtype=float)
+
+    if not np.issubdtype(A.dtype, np.floating):
+        raise ValueError("'%s' must have int or float type." % str(name))
     
     return A
 
 
 def validate_inputs(delta, g, H, sl=None, su=None, xopt=None, A=None, b=None, thresh=1e-14):
+    try:
+        delta = float(delta)
+    except (ValueError, TypeError):
+        raise ValueError("delta must be a float")
     if delta < 0.0:
-        raise RuntimeError("delta must be non-negative")
+        raise ValueError("delta must be non-negative")
 
     g = force_1d_array(g, "g")
     H = force_2d_array(H, "H")
@@ -119,27 +129,27 @@ def validate_inputs(delta, g, H, sl=None, su=None, xopt=None, A=None, b=None, th
     # Check dimensions work out
     n = len(g)
     if H.shape[0] != n:
-        raise RuntimeError("H has number of rows incompatible with g")
+        raise ValueError("H has number of rows incompatible with g")
     if H.shape[1] != n:
-        raise RuntimeError("H has number of columns incompatible with g")
+        raise ValueError("H has number of columns incompatible with g")
 
     # Check data
     if not np.all(np.isfinite(g)):
-        raise RuntimeError("g cannot have nan/inf values")
+        raise ValueError("g cannot have nan/inf values")
     if not np.all(np.isfinite(H)):
-        raise RuntimeError("H cannot have nan/inf values")
+        raise ValueError("H cannot have nan/inf values")
     if not np.allclose(H, H.T):
-        raise RuntimeError("H must be symmetric")
+        raise ValueError("H must be symmetric")
 
     # Check presence of constraints make sense
     if (sl is not None and su is None) or (sl is None and su is not None):
-        raise RuntimeError("Must specify either none or both of sl and su")
+        raise ValueError("Must specify either none or both of sl and su")
     if (A is not None and b is None) or (A is None and b is not None):
-        raise RuntimeError("Must specify either none or both of A and b")
+        raise ValueError("Must specify either none or both of A and b")
     if (sl is not None and A is not None):
-        raise RuntimeError("Must specify either bounds or linear constraints, not both")
+        raise ValueError("Must specify either bounds or linear constraints, not both")
     if (sl is not None or A is not None) and xopt is None:
-        raise RuntimeError("Must specify xopt if either bounds or linear constraints provided")
+        raise ValueError("Must specify xopt if either bounds or linear constraints provided")
 
     # Identify constraint type
     if sl is not None:
@@ -152,42 +162,42 @@ def validate_inputs(delta, g, H, sl=None, su=None, xopt=None, A=None, b=None, th
     if cons_type != 'none':
         xopt = force_1d_array(xopt, "xopt")
         if len(xopt) != n:
-            raise RuntimeError("xopt has incompatible shape with g")
+            raise ValueError("xopt has incompatible shape with g")
         if not np.all(np.isfinite(xopt)):
-            raise RuntimeError("xopt cannot have nan/inf values")
+            raise ValueError("xopt cannot have nan/inf values")
     
     if cons_type == 'bounds':
         sl = force_1d_array(sl, "sl")
         sl[np.isnan(sl)] = -np.inf
         if len(sl) != n:
-            raise RuntimeError("sl has incompatible shape with g")
+            raise ValueError("sl has incompatible shape with g")
         
         su = force_1d_array(su, "su")
         su[np.isnan(su)] = np.inf
         if len(su) != n:
-            raise RuntimeError("su has incompatible shape with g")
+            raise ValueError("su has incompatible shape with g")
 
         # Check xopt is feasible up to rounding errors
         if not np.all(xopt >= sl - thresh):
-            raise RuntimeError("Must have xopt >= sl")
+            raise ValueError("Must have xopt >= sl")
         if not np.all(xopt <= su + thresh):
-            raise RuntimeError("Must have xopt <= su")
+            raise ValueError("Must have xopt <= su")
 
     elif cons_type == 'linear':
         A = force_2d_array(A, "A")
         m = A.shape[0]
         if A.shape[1] != n:
-            raise RuntimeError("A has number of columns incompatible with g")
+            raise ValueError("A has number of columns incompatible with g")
         
         b = force_1d_array(b, "b")
         b[np.isnan(b)] = np.inf
 
         if len(b) != m:
-            raise RuntimeError("b has incompatible shape with A")
+            raise ValueError("b has incompatible shape with A")
 
         # Check xopt is feasible, up to rounding errors
         if not np.all(A @ xopt <= b + thresh):
-            raise RuntimeError("Must have A @ xopt <= b")
+            raise ValueError("Must have A @ xopt <= b")
 
     return delta, g, H, sl, su, xopt, A, b, cons_type
 
@@ -286,7 +296,7 @@ def trsapp(delta, g, H, tol=1e-2):
     """
     delta, g, H, sl, su, xopt, A, b, cons_type = validate_inputs(delta, g, H)
     if tol <= 0.0:
-        raise RuntimeError("tol must be strictly positive")
+        raise ValueError("tol must be strictly positive")
 
     s, crvmin, info = py_trsapp(delta, g, H, tol)
     return s, crvmin, info
@@ -326,7 +336,7 @@ def trsbox(delta, g, H, sl, su, xopt, tol=1e-2):
     """
     delta, g, H, sl, su, xopt, A, b, cons_type = validate_inputs(delta, g, H, sl=sl, su=su, xopt=xopt)
     if tol <= 0.0:
-        raise RuntimeError("tol must be strictly positive")
+        raise ValueError("tol must be strictly positive")
 
     s, crvmin = py_trsbox(delta, g, H, sl, su, xopt, tol)
     return s, crvmin
@@ -365,7 +375,7 @@ def trslin(delta, g, H, A, b, xopt, tol=1e-2):
     """
     delta, g, H, sl, su, xopt, A, b, cons_type = validate_inputs(delta, g, H, A=A, b=b, xopt=xopt)
     if tol <= 0.0:
-        raise RuntimeError("tol must be strictly positive")
+        raise ValueError("tol must be strictly positive")
 
     s = py_trslin(delta, g, H, A, b, xopt, tol)
     return s
@@ -414,14 +424,14 @@ def solve(delta, g, H, sl=None, su=None, A=None, b=None, xopt=None, tol=1e-2, so
     """
     delta, g, H, sl, su, xopt, A, b, cons_type = validate_inputs(delta, g, H, sl=sl, su=su, A=A, b=b, xopt=xopt)
     if tol <= 0.0:
-            raise RuntimeError("tol must be strictly positive")
+        raise ValueError("tol must be strictly positive")
 
     if subproblem.lower() == 'tr':
         solve_trs = True
     elif subproblem.lower() == 'cr':
         solve_trs = False
     else:
-        raise RuntimeError("Unknown subproblem type '%s'" % subproblem)
+        raise ValueError("Unknown subproblem type '%s'" % subproblem)
 
     if cons_type == 'none':
         if solve_trs and solve_global:
@@ -433,12 +443,12 @@ def solve(delta, g, H, sl=None, su=None, A=None, b=None, xopt=None, tol=1e-2, so
 
     elif cons_type == 'bounds':
         if solve_trs == False:
-            raise RuntimeError("Cannot solve bound-constrained cubic regularization subproblem")
+            raise ValueError("Cannot solve bound-constrained cubic regularization subproblem")
         s, crvmin = trsbox(delta, g, H, sl=sl, su=su, xopt=xopt, tol=tol)
     
     elif cons_type == 'linear':
         if solve_trs == False:
-            raise RuntimeError("Cannot solve linearly constrained cubic regularization subproblem")
+            raise ValueError("Cannot solve linearly constrained cubic regularization subproblem")
         s = trslin(delta, g, H, A=A, b=b, xopt=xopt, tol=tol)
     
     else:
